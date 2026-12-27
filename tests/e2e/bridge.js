@@ -5,6 +5,7 @@ const { spawn } = require('child_process');
 const http = require('http');
 const net = require('net');
 const fs = require('fs');
+const os = require('os');
 const { pathToFileURL } = require('url');
 const path = require('path');
 const readline = require('readline');
@@ -17,6 +18,18 @@ const TOKEN_PORT = 18810; // outside the panel's default range; this server requ
 const TOKEN = 'e2e-token-0123456789abcdef';
 const EXT_ORIGIN = 'chrome-extension://eboigejnblbcifgbpgaadonkpgbdbnkc';
 const BASE = `http://127.0.0.1:${SITE_PORT}`;
+// The panel tries a silent port every 10 s at most (RETRY_MS in bridge-client.js) and a port in error
+// every 15 s. Chrome holds back repeated failing WebSocket connections by up to 5 s more.
+const RECONNECT_WAIT = 30000;
+// The servers run from a copy, because one check changes a file's time to look like a plugin update.
+// That file gets a whole-second time first: Node cannot put back anything finer than milliseconds,
+// and a time that is slightly off leaves the servers reporting an old plugin for the rest of the run.
+const PLUGIN = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-agent-e2e-'));
+process.on('exit', () => fs.rmSync(PLUGIN, { recursive: true, force: true }));
+fs.cpSync(path.join(EXT, 'claude-code/server'), PLUGIN, { recursive: true });
+const TOOLS_FILE = path.join(PLUGIN, 'tools.js');
+const TOOLS_TIME = 1767225600; // seconds; any fixed time does
+fs.utimesSync(TOOLS_FILE, TOOLS_TIME, TOOLS_TIME);
 const results = [];
 const check = (name, cond, info = '') => {
   results.push({ name, ok: !!cond });
@@ -28,7 +41,7 @@ function startMcp(port, token, label) {
   if (label) env.BROWSER_AGENT_LABEL = label;
   delete env.BROWSER_AGENT_TOKEN;
   if (token) env.BROWSER_AGENT_TOKEN = token;
-  const child = spawn(process.execPath, [path.join(EXT, 'claude-code/server/index.js')], {
+  const child = spawn(process.execPath, [path.join(PLUGIN, 'index.js')], {
     env,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -208,7 +221,7 @@ async function fakeOldServer(port, onHello) {
   }));
   check('Claude Code mode: no composer, setup guide shown, settings closed', codeView.settings && codeView.composer === 'none' && (codeView.guide !== 'none') === (codeView.rows === 0) && codeView.label === 'Claude Code', JSON.stringify(codeView));
 
-  const waitStatus = (re) => panel.waitForFunction((source) => new RegExp(source).test(document.getElementById('sessions').innerText.replace(/\s+/g, ' ')), re.source, { timeout: 10000 }).catch(() => {});
+  const waitStatus = (re) => panel.waitForFunction((source) => new RegExp(source).test(document.getElementById('sessions').innerText.replace(/\s+/g, ' ')), re.source, { timeout: RECONNECT_WAIT }).catch(() => {});
 
   // Optional token, for machines shared with other OS users.
   await configure({ port: TOKEN_PORT, token: 'wrong-token-wrong-token' });
@@ -430,7 +443,7 @@ async function fakeOldServer(port, onHello) {
   await waitStatus(/Cổng 18795: một phiên Claude Code đang chạy bản plugin cũ/);
   check('old plugin that rejects the panel: status says to Reconnect via /mcp', /Cổng 18795: một phiên Claude Code đang chạy bản plugin cũ.*\/mcp.*Reconnect/.test(await status()), await status());
   await oldReject.close();
-  await panel.waitForFunction(() => !/18795/.test(document.getElementById('sessions').innerText), null, { timeout: 25000 }).catch(() => {});
+  await panel.waitForFunction(() => !/18795/.test(document.getElementById('sessions').innerText), null, { timeout: RECONNECT_WAIT }).catch(() => {});
   check('message clears once that session is gone', !/18795/.test(await status()), await status());
   const oldAccept = await fakeOldServer(BRIDGE_PORT + 6, (ws) => ws.send(JSON.stringify({ type: 'welcome', server: '0.1.0', label: 'legacy-project', port: BRIDGE_PORT + 6 })));
   await waitStatus(/legacy-project/);
@@ -444,9 +457,7 @@ async function fakeOldServer(port, onHello) {
   check('server refuses a newer extension protocol', await rawHello(TOKEN_PORT, { type: 'hello', protocol: 99, token: TOKEN }) === 4011);
   check('server refuses a wrong token with its own code', await rawHello(TOKEN_PORT, { type: 'hello', protocol: 2, token: 'nope' }) === 4005);
 
-  const toolsFile = path.join(EXT, 'claude-code/server/tools.js');
-  const { atime, mtime } = fs.statSync(toolsFile);
-  fs.utimesSync(toolsFile, atime, new Date(mtime.getTime() + 60000));
+  fs.utimesSync(TOOLS_FILE, TOOLS_TIME + 60, TOOLS_TIME + 60);
   try {
     r = await mcp.call('bridge_status');
     check('bridge_status notices the plugin changed on disk', /files changed on disk.*\/mcp.*Reconnect/.test(textOf(r)), textOf(r));
@@ -455,7 +466,7 @@ async function fakeOldServer(port, onHello) {
     r = await mcp.call('list_tabs');
     check('the note is not repeated', !/updated on disk/.test(textOf(r)), textOf(r));
   } finally {
-    fs.utimesSync(toolsFile, atime, mtime);
+    fs.utimesSync(TOOLS_FILE, TOOLS_TIME, TOOLS_TIME);
   }
 
   // ---- Switching to chat disconnects Claude Code (the modes are exclusive) ----
