@@ -22,8 +22,9 @@ const BASE = `http://127.0.0.1:${SITE_PORT}`;
 // every 15 s. Chrome holds back repeated failing WebSocket connections by up to 5 s more.
 const RECONNECT_WAIT = 30000;
 // The servers run from a copy, because one check changes a file's time to look like a plugin update.
-// That file gets a whole-second time first: Node cannot put back anything finer than milliseconds,
-// and a time that is slightly off leaves the servers reporting an old plugin for the rest of the run.
+// That file gets a whole-second time first, which can be put back exactly. A file's own time cannot:
+// a Date keeps only milliseconds, and a time that is slightly off leaves the servers reporting an
+// old plugin for the rest of the run.
 const PLUGIN = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-agent-e2e-'));
 process.on('exit', () => fs.rmSync(PLUGIN, { recursive: true, force: true }));
 fs.cpSync(path.join(EXT, 'claude-code/server'), PLUGIN, { recursive: true });
