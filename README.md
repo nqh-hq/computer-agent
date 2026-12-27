@@ -189,6 +189,8 @@ node tests/e2e/run.js
 node tests/e2e/bridge.js   # Claude Code → MCP server → extension
 ```
 
+GitHub Actions runs both on every pull request and on `main` (`.github/workflows/test.yml`).
+
 `desktop-agent/tests/e2e.py` drives the real GNOME session through the desktop MCP server. On each monitor it opens a fullscreen magenta test window and checks click positions and buttons, scrolling, typing with a Vietnamese input method on, the clipboard, drag, zoom and batch; then that a new session starts without GNOME's dialog. It sends real input, and clicks only where a screenshot shows its test window, so leave the computer alone for the minute it runs.
 
 ```sh

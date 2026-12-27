@@ -189,6 +189,8 @@ node tests/e2e/run.js
 node tests/e2e/bridge.js   # Claude Code → MCP server → extension
 ```
 
+GitHub Actions chạy cả hai trên mỗi pull request và trên `main` (`.github/workflows/test.yml`).
+
 `desktop-agent/tests/e2e.py` điều khiển phiên GNOME thật qua MCP server của desktop. Trên mỗi màn hình, nó mở một cửa sổ test toàn màn hình màu magenta rồi kiểm tra vị trí click và các nút chuột, cuộn, gõ phím khi đang bật bộ gõ tiếng Việt, clipboard, kéo thả, zoom và batch; sau đó kiểm tra phiên mới chạy mà GNOME không hỏi lại. Bài test gửi input thật và chỉ click vào chỗ ảnh chụp cho thấy là cửa sổ test của nó, nên đừng dùng máy trong khoảng một phút nó chạy.
 
 ```sh
